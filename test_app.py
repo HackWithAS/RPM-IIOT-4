@@ -1,0 +1,58 @@
+"""HTTP behaviour tests using an injected synthetic model, not a pickle."""
+import unittest
+import numpy as np
+from app import FEATURES, create_app
+
+
+class FakeModel:
+    def __init__(self):
+        self.calls = []
+
+    def predict(self, features):
+        self.calls.append(features)
+        return np.array([1])
+
+
+class RainfallAppTests(unittest.TestCase):
+    def setUp(self):
+        self.model = FakeModel()
+        self.client = create_app(self.model).test_client()
+        self.inputs = {key: i for i, key in enumerate(FEATURES)}
+
+    def test_page_and_stylesheet(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"/style.css", response.data)
+        with self.client.get("/style.css") as response:
+            self.assertEqual(response.status_code, 200)
+
+    def test_other_repo_files_not_exposed(self):
+        self.assertEqual(self.client.get("/rainfall_prediction_model.pkl").status_code, 404)
+        self.assertEqual(self.client.get("/static/README.md").status_code, 404)
+
+    def test_prediction_uses_feature_order(self):
+        response = self.client.post("/predict", json=self.inputs)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Rain Tomorrow", response.json["prediction"])
+        np.testing.assert_array_equal(self.model.calls[0], np.array([list(range(7))]))
+
+    def test_missing_and_invalid_values_not_sent_to_model(self):
+        for bad in (None, {}, {"cloud": 1}, {**self.inputs, "cloud": True},
+                    {**self.inputs, "cloud": "nan"}, {**self.inputs, "cloud": "inf"}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.client.post("/predict", json=bad).status_code, 400)
+        self.assertEqual(self.model.calls, [])
+
+    def test_model_error_does_not_expose_internal_exception(self):
+        class BadModel:
+            def predict(self, features):
+                raise RuntimeError("synthetic private path")
+        client = create_app(BadModel()).test_client()
+        with self.assertLogs("app", level="ERROR"):
+            response = client.post("/predict", json=self.inputs)
+        self.assertEqual(response.status_code, 500)
+        self.assertNotIn("synthetic private path", response.json["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
