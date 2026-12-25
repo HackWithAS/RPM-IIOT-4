@@ -1,40 +1,79 @@
-from flask import Flask, render_template, request, jsonify
-import numpy as np
+"""Local rainfall prediction demo; the model is loaded only on demand."""
+
+import math
+from pathlib import Path
+
+from flask import Flask, jsonify, render_template, request, send_from_directory
 import joblib
+import numpy as np
 
-app = Flask(__name__)
+ROOT = Path(__file__).resolve().parent
+FEATURES = (
+    "cloud", "humidity", "pressure", "wind_speed", "direction", "dewpoint", "sunshine",
+)
 
 
-loaded = joblib.load("rainfall_prediction_model.pkl")
-model = loaded['model']
+def parse_features(data):
+    if not isinstance(data, dict):
+        raise ValueError("Provide a JSON object with all weather inputs.")
 
-@app.route('/')
-def home():
-    return render_template('index.html')
+    values = []
+    for key in FEATURES:
+        value = data.get(key)
+        if isinstance(value, bool) or value is None:
+            raise ValueError(f"Provide a finite number for {key}.")
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Provide a finite number for {key}.") from exc
+        if not math.isfinite(number):
+            raise ValueError(f"Provide a finite number for {key}.")
+        values.append(number)
+    return np.array([values])
 
-@app.route('/predict', methods=['POST'])
-def predict():
-    try:
-        data = request.get_json()
 
-        cloud = float(data['cloud'])
-        humidity = float(data['humidity'])
-        pressure = float(data['pressure'])
-        wind = float(data['wind_speed'])
-        direction = float(data['direction'])
-        dewpoint = float(data['dewpoint'])
-        sunshine = float(data['sunshine'])
+def create_app(model=None):
+    app = Flask(__name__, template_folder=str(ROOT), static_folder=None)
+    cached_model = model
 
-        
-        features = np.array([[cloud, humidity, pressure, wind, direction, dewpoint, sunshine]])
+    @app.get("/")
+    def home():
+        return render_template("index.html")
 
-        prediction = model.predict(features)
+    @app.get("/style.css")
+    def stylesheet():
+        # Expose only the stylesheet; do not serve the model or arbitrary files.
+        return send_from_directory(ROOT, "style.css")
 
-        result = "🌧 Rain Tomorrow" if prediction[0] == 1 else "☀ No Rain"
+    @app.post("/predict")
+    def predict():
+        nonlocal cached_model
+        try:
+            features = parse_features(request.get_json(silent=True))
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
 
-        return jsonify({'prediction': result})
+        try:
+            if cached_model is None:
+                # Pickle/joblib model files execute code when loading. Only use
+                # a reviewed model file from this project, never user uploads.
+                loaded = joblib.load(ROOT / "rainfall_prediction_model.pkl")
+                cached_model = loaded["model"]
+            result = cached_model.predict(features)[0]
+            if result not in (0, 1):
+                raise ValueError("Unexpected model output")
+        except Exception:
+            # Browser users need a recovery path, not internal exception details.
+            app.logger.exception("Rainfall model unavailable or prediction failed")
+            return jsonify(error="Could not make a prediction. Try again later."), 500
 
-    except Exception as e:
-        return jsonify({'prediction': f'Error: {str(e)}'})
+        label = "🌧 Rain Tomorrow" if result == 1 else "☀ No Rain"
+        return jsonify(prediction=label)
+
+    return app
+
+
+app = create_app()
+
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=10000)
+    app.run(host="127.0.0.1", port=10000)

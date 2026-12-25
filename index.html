@@ -2,53 +2,70 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Rainfall Prediction</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('stylesheet') }}">
 </head>
 <body>
 
 <div class="container">
     <h1>🌧️ Rainfall Prediction</h1>
 
-    <input type="number" id="cloud" placeholder="cloud">
-    <input type="number" id="humidity" placeholder="Humidity">
-    <input type="number" id="pressure" placeholder="Pressure">
-    <input type="number" id="wind" placeholder="Wind Speed">
-    <input type="number" id="direction" placeholder="winddirection">
-    <input type="number" id="dewpoint" placeholder="dewpoint">
-    <input type="number" id="Sunshine" placeholder="Sunshine">
+    <input type="number" step="any" required id="cloud" aria-label="Cloud" placeholder="cloud">
+    <input type="number" step="any" required id="humidity" aria-label="Humidity" placeholder="Humidity">
+    <input type="number" step="any" required id="pressure" aria-label="Pressure" placeholder="Pressure">
+    <input type="number" step="any" required id="wind" aria-label="Wind speed" placeholder="Wind Speed">
+    <input type="number" step="any" required id="direction" aria-label="Wind direction" placeholder="winddirection">
+    <input type="number" step="any" required id="dewpoint" aria-label="Dewpoint" placeholder="dewpoint">
+    <input type="number" step="any" required id="Sunshine" aria-label="Sunshine" placeholder="Sunshine">
 
 
-    <button onclick="predict()">Predict</button>
+    <button id="predict" onclick="predict()">Predict</button>
 
-    <h2 id="result"></h2>
+    <h2 id="result" role="status" aria-live="polite"></h2>
 </div>
 
 <script>
-function predict() {
-   const data = {
-    cloud: parseFloat(document.getElementById('cloud').value),
-    humidity: parseFloat(document.getElementById('humidity').value),
-    pressure: parseFloat(document.getElementById('pressure').value),
-    wind_speed: parseFloat(document.getElementById('wind').value),        
-    direction: parseFloat(document.getElementById('direction').value),    
-    dewpoint: parseFloat(document.getElementById('dewpoint').value),      
-    sunshine: parseFloat(document.getElementById('Sunshine').value)       
-};
+async function predict() {
+    const result = document.getElementById("result");
+    const button = document.getElementById("predict");
+    if (button.disabled) return;
 
-    fetch('/predict', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(data)
-    })
-    .then(res => res.json())
-    .then(data => {
-        document.getElementById('result').innerText = "Prediction: " + data.prediction;
-    })
-    .catch(err => {
-        document.getElementById('result').innerText = "Error!";
-        console.error(err);
-    });
+    const fields = {
+        cloud: "cloud", humidity: "humidity", pressure: "pressure",
+        wind_speed: "wind", direction: "direction", dewpoint: "dewpoint",
+        sunshine: "Sunshine"
+    };
+    const data = {};
+    for (const [key, id] of Object.entries(fields)) {
+        const input = document.getElementById(id);
+        if (input.value.trim() === "" || !Number.isFinite(Number(input.value))) {
+            result.textContent = "Please complete all weather inputs with finite numbers.";
+            input.focus();
+            return;
+        }
+        data[key] = Number(input.value);
+    }
+
+    button.disabled = true;
+    result.textContent = "Checking...";
+    try {
+        const response = await fetch("/predict", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(data)
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+            result.textContent = payload.error || "Prediction unavailable.";
+            return;
+        }
+        result.textContent = "Prediction: " + payload.prediction;
+    } catch {
+        result.textContent = "Connection failed. Please try again.";
+    } finally {
+        button.disabled = false;
+    }
 }
 </script>
 </body>
