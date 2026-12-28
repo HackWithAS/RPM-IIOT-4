@@ -45,3 +45,8 @@ operational weather or safety decisions.
 Run `python -m unittest -v test_app.py` to exercise the page, stylesheet, request
 validation, feature ordering and error responses with a synthetic model. These
 tests do not load or assess the accuracy of the training artifact.
+
+The frontend also invalidates a result when weather inputs change. Run
+`node test_prediction_ui.cjs` to check the actual inline script with a synthetic
+DOM and deferred responses. This test sends no network requests and does not
+invoke or assess the model.

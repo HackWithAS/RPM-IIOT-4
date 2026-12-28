@@ -1,0 +1,77 @@
+'use strict';
+// Execute the actual inline prediction page with synthetic DOM and deferred
+// HTTP responses. No weather model or network is used.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
+const script=html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+assert(script,'Prediction script missing');
+const ids=['cloud','humidity','pressure','wind','direction','dewpoint','Sunshine'];
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+
+function mount(){
+ const nodes=new Map(),requests=[];
+ for (const [i,id] of [...ids,'predict','result'].entries()){
+  const listeners=new Map();
+  nodes.set(id,{value:String(i+1),textContent:'',disabled:false,
+   focus(){this.focused=true;},
+   addEventListener(name,fn){listeners.set(name,fn);},
+   input(value){this.value=value;listeners.get('input')?.({target:this});}
+  });
+ }
+ const context=vm.createContext({
+  document:{getElementById:id=>nodes.get(id)},
+  fetch(url,options){
+   return new Promise((resolve,reject)=>requests.push({url,body:JSON.parse(options.body),resolve,reject}));
+  }
+ });
+ vm.runInContext(script,context);
+ return {nodes,requests,predict:()=>vm.runInContext('predict()',context)};
+}
+
+async function main(){
+ const m=mount(),node=id=>m.nodes.get(id);
+ let p=m.predict();await tick();
+ assert.equal(node('predict').disabled,true);assert.equal(m.requests.length,1);
+ assert.equal(m.requests[0].url,'/predict');
+ assert.equal(m.requests[0].body.humidity,2);
+ node('humidity').input('55');
+ m.requests[0].resolve({ok:true,json:async()=>({prediction:'Rain Tomorrow'})});
+ await p;
+ assert.doesNotMatch(node('result').textContent,/Rain Tomorrow/,'Old result must not label edited inputs');
+ assert.match(node('result').textContent,/inputs changed|predict again/i);
+ assert.equal(node('predict').disabled,false);
+ p=m.predict();await tick();
+ assert.equal(m.requests[1].body.humidity,55);
+ m.requests[1].resolve({ok:true,json:async()=>({prediction:'No Rain'})});
+ await p;assert.match(node('result').textContent,/No Rain/);
+ node('cloud').input('4');
+ assert.doesNotMatch(node('result').textContent,/No Rain/,'Editing after a completed result invalidates that display');
+ assert.match(node('result').textContent,/inputs changed|predict again/i);
+ p=m.predict();await tick();node('pressure').input('999');
+ m.requests[2].resolve({ok:false,json:async()=>({error:'Previous inputs error'})});
+ await p;assert.doesNotMatch(node('result').textContent,/Previous inputs error/);
+ assert.match(node('result').textContent,/inputs changed|predict again/i);
+ p=m.predict();await tick();node('wind').input('12');
+ m.requests[3].reject(Error('Synthetic timeout'));
+ await p;assert.doesNotMatch(node('result').textContent,/Connection failed/);
+ assert.equal(node('predict').disabled,false);
+ p=m.predict();await tick();
+ m.requests[4].resolve({ok:false,json:async()=>({error:'Current inputs error'})});
+ await p;assert.match(node('result').textContent,/Current inputs error/);
+ p=m.predict();await tick();m.requests[5].reject(Error('Synthetic timeout'));
+ await p;assert.match(node('result').textContent,/Connection failed/);
+ assert.equal(node('predict').disabled,false);
+ p=m.predict();await tick();
+ let finishJson;
+ m.requests[6].resolve({ok:true,json:()=>new Promise(resolve=>{finishJson=resolve;})});
+ await tick();assert.equal(typeof finishJson,'function');
+ node('direction').input('180');
+ finishJson({prediction:'Rain Tomorrow'});await p;
+ assert.doesNotMatch(node('result').textContent,/Rain Tomorrow/,'Input edits during JSON decoding also invalidate');
+ assert.equal(node('predict').disabled,false);
+ node('Sunshine').input('');await m.predict();
+ assert.match(node('result').textContent,/Please complete/);assert.equal(node('Sunshine').focused,true);
+ assert.equal(m.requests.length,7,'Invalid input must not send a request');
+ console.log('PASS stale success, completed result edit, stale HTTP error, stale connection error, retry with edited values, current errors, JSON decode race, invalid input and button recovery');
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

@@ -26,18 +26,27 @@
 </div>
 
 <script>
+const weatherFields = {
+    cloud: "cloud", humidity: "humidity", pressure: "pressure",
+    wind_speed: "wind", direction: "direction", dewpoint: "dewpoint",
+    sunshine: "Sunshine"
+};
+let inputRevision = 0;
+for (const id of Object.values(weatherFields)) {
+    document.getElementById(id).addEventListener("input", () => {
+        inputRevision++;
+        const result = document.getElementById("result");
+        if (result.textContent) result.textContent = "Inputs changed. Predict again.";
+    });
+}
+
 async function predict() {
     const result = document.getElementById("result");
     const button = document.getElementById("predict");
     if (button.disabled) return;
 
-    const fields = {
-        cloud: "cloud", humidity: "humidity", pressure: "pressure",
-        wind_speed: "wind", direction: "direction", dewpoint: "dewpoint",
-        sunshine: "Sunshine"
-    };
     const data = {};
-    for (const [key, id] of Object.entries(fields)) {
+    for (const [key, id] of Object.entries(weatherFields)) {
         const input = document.getElementById(id);
         if (input.value.trim() === "" || !Number.isFinite(Number(input.value))) {
             result.textContent = "Please complete all weather inputs with finite numbers.";
@@ -47,6 +56,8 @@ async function predict() {
         data[key] = Number(input.value);
     }
 
+    const revision = inputRevision;
+    const isCurrent = () => revision === inputRevision;
     button.disabled = true;
     result.textContent = "Checking...";
     try {
@@ -56,13 +67,16 @@ async function predict() {
             body: JSON.stringify(data)
         });
         const payload = await response.json();
+        // The values can change while either the HTTP request or JSON parsing
+        // is pending. Never present a result for a superseded input set.
+        if (!isCurrent()) return;
         if (!response.ok) {
             result.textContent = payload.error || "Prediction unavailable.";
             return;
         }
         result.textContent = "Prediction: " + payload.prediction;
     } catch {
-        result.textContent = "Connection failed. Please try again.";
+        if (isCurrent()) result.textContent = "Connection failed. Please try again.";
     } finally {
         button.disabled = false;
     }
