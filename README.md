@@ -12,10 +12,11 @@ A team-based machine learning project for predicting rainfall using weather para
 * Kum Kum
 * Dipanshi Khare
 
-## My Contribution
+## Project attribution
 
-* Backend / Frontend / Model Integration / UI Development
-  (Replace with your actual contribution)
+This is a team coursework project. Individual contributions have not been
+documented or independently verified, so this README does not assign specific
+backend, frontend or model ownership to any team member.
 
 ## Features
 
@@ -33,9 +34,24 @@ A team-based machine learning project for predicting rainfall using weather para
 
 ## Run the local demo
 
-Create a virtual environment, install `requirements.txt`, and run
-`python app.py`. Open `http://127.0.0.1:10000`. The endpoint validates finite
-weather inputs before inference and returns an explicit error status on failure.
+From the project root, create a virtual environment (`python -m venv .venv`),
+activate it, then install the pinned packages:
+
+```sh
+python -m pip install -r requirements.txt
+python app.py
+```
+
+Open `http://127.0.0.1:10000`. Flask listens on loopback for local development,
+not as a hardened public deployment. The browser submits JSON to `POST /predict`
+with `cloud`, `humidity`, `pressure`, `wind_speed`, `direction`, `dewpoint` and
+`sunshine`. The server expects finite numeric fields in that feature order.
+Successful model results map to `Rain Tomorrow` or `No Rain`; malformed inputs
+return HTTP 400, and model failures return a generic HTTP 500 response. Numeric
+validation is not a check of realistic weather ranges or model accuracy.
+
+See [app.py](app.py) for the input contract and [index.html](index.html) for the
+interface. [PPT.pdf](PPT.pdf) is the original project presentation.
 
 Only load a trusted, reviewed model file from this project; joblib/pickle files
 can execute code while loading. The model file and README are not exposed as static
