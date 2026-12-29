@@ -43,6 +43,20 @@ class RainfallAppTests(unittest.TestCase):
                 self.assertEqual(self.client.post("/predict", json=bad).status_code, 400)
         self.assertEqual(self.model.calls, [])
 
+    def test_overflowing_integers_return_input_error(self):
+        for value in (10 ** 309, -(10 ** 309), "1e309"):
+            with self.subTest(value_type=type(value).__name__, negative=str(value).startswith("-")):
+                response = self.client.post("/predict", json={**self.inputs, "pressure": value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("pressure", response.json["error"])
+        self.assertEqual(self.model.calls, [])
+
+        # Large values that are finite are still accepted by this demo's
+        # numeric input contract (no realistic meteorological range checks).
+        response = self.client.post("/predict", json={**self.inputs, "pressure": 10 ** 300})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.model.calls[0][0, 2], 1e300)
+
     def test_model_error_does_not_expose_internal_exception(self):
         class BadModel:
             def predict(self, features):

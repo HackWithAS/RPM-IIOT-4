@@ -24,7 +24,7 @@ def parse_features(data):
             raise ValueError(f"Provide a finite number for {key}.")
         try:
             number = float(value)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError(f"Provide a finite number for {key}.") from exc
         if not math.isfinite(number):
             raise ValueError(f"Provide a finite number for {key}.")
