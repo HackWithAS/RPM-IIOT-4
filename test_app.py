@@ -57,6 +57,28 @@ class RainfallAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.model.calls[0][0, 2], 1e300)
 
+    def test_model_response_requires_one_numeric_binary_label(self):
+        class OutputModel:
+            def __init__(self, output):
+                self.output = output
+
+            def predict(self, features):
+                return self.output
+
+        for invalid in ([1, 0], [[1]], np.array([[1]]), [True], ["1"], [float("nan")], 1, [], [2], [1+0j]):
+            with self.subTest(output=invalid):
+                client = create_app(OutputModel(invalid)).test_client()
+                with self.assertLogs("app", level="ERROR"):
+                    response = client.post("/predict", json=self.inputs)
+                self.assertEqual(response.status_code, 500)
+                self.assertEqual(response.json, {"error": "Could not make a prediction. Try again later."})
+
+        for valid, expected in ((np.array([0]), "No Rain"), (np.array([1.0]), "Rain Tomorrow")):
+            with self.subTest(output=valid):
+                response = create_app(OutputModel(valid)).test_client().post("/predict", json=self.inputs)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(expected, response.json["prediction"])
+
     def test_model_error_does_not_expose_internal_exception(self):
         class BadModel:
             def predict(self, features):

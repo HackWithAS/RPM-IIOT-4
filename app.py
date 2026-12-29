@@ -59,7 +59,12 @@ def create_app(model=None):
                 # a reviewed model file from this project, never user uploads.
                 loaded = joblib.load(ROOT / "rainfall_prediction_model.pkl")
                 cached_model = loaded["model"]
-            result = cached_model.predict(features)[0]
+            predictions = np.asarray(cached_model.predict(features))
+            # One request contains one feature row. A batched, nested or
+            # nonnumeric output is a model failure, not a weather result.
+            if predictions.shape != (1,) or predictions.dtype.kind not in "iuf":
+                raise ValueError("Unexpected model output")
+            result = predictions[0]
             if result not in (0, 1):
                 raise ValueError("Unexpected model output")
         except Exception:

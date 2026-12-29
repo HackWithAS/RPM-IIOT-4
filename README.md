@@ -46,8 +46,10 @@ Open `http://127.0.0.1:10000`. Flask listens on loopback for local development,
 not as a hardened public deployment. The browser submits JSON to `POST /predict`
 with `cloud`, `humidity`, `pressure`, `wind_speed`, `direction`, `dewpoint` and
 `sunshine`. The server expects finite numeric fields in that feature order.
-Successful model results map to `Rain Tomorrow` or `No Rain`; malformed inputs
-return HTTP 400, and model failures return a generic HTTP 500 response. Numeric
+Successful model results must contain exactly one numeric class label (0 or 1),
+which maps to `Rain Tomorrow` or `No Rain`. Malformed or overflowing inputs
+return HTTP 400, and model failures return a generic HTTP 500 response. The
+browser rejects malformed prediction payloads rather than presenting a result. Numeric
 validation is not a check of realistic weather ranges or model accuracy.
 
 See [app.py](app.py) for the input contract and [index.html](index.html) for the

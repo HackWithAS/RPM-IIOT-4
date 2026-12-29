@@ -72,6 +72,26 @@ async function main(){
  node('Sunshine').input('');await m.predict();
  assert.match(node('result').textContent,/Please complete/);assert.equal(node('Sunshine').focused,true);
  assert.equal(m.requests.length,7,'Invalid input must not send a request');
- console.log('PASS stale success, completed result edit, stale HTTP error, stale connection error, retry with edited values, current errors, JSON decode race, invalid input and button recovery');
+ const malformed=mount(),status=malformed.nodes.get('result');
+ for(const payload of [{},{prediction:'Unexpected label'},{prediction:1},null]){
+  const pending=malformed.predict();await tick();
+  malformed.requests.at(-1).resolve({ok:true,json:async()=>payload});
+  await pending;
+  assert.equal(status.textContent,'Prediction unavailable.');
+ }
+ let pending=malformed.predict();await tick();
+ malformed.requests.at(-1).resolve({ok:false,json:async()=>null});
+ await pending;assert.equal(status.textContent,'Prediction unavailable.');
+ pending=malformed.predict();await tick();
+ malformed.requests.at(-1).resolve({ok:false,json:async()=>({error:{detail:'not a string'}})});
+ await pending;assert.equal(status.textContent,'Prediction unavailable.');
+ pending=malformed.predict();await tick();
+ malformed.requests.at(-1).resolve({ok:true,json:async()=>{throw SyntaxError('invalid JSON');}});
+ await pending;assert.equal(status.textContent,'Prediction unavailable.');
+ pending=malformed.predict();await tick();
+ malformed.requests.at(-1).resolve({ok:true,json:async()=>({prediction:'🌧 Rain Tomorrow'})});
+ await pending;assert.match(status.textContent,/Rain Tomorrow/);
+ assert.equal(malformed.nodes.get('predict').disabled,false);
+ console.log('PASS malformed response and JSON handling, retry, stale success, completed result edit, stale HTTP error, stale connection error, JSON decode race, invalid input and button recovery');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

@@ -66,15 +66,25 @@ async function predict() {
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify(data)
         });
-        const payload = await response.json();
+        let payload;
+        try {
+            payload = await response.json();
+        } catch {
+            if (isCurrent()) result.textContent = "Prediction unavailable.";
+            return;
+        }
         // The values can change while either the HTTP request or JSON parsing
         // is pending. Never present a result for a superseded input set.
         if (!isCurrent()) return;
         if (!response.ok) {
-            result.textContent = payload.error || "Prediction unavailable.";
+            result.textContent = typeof payload?.error === "string" && payload.error.trim()
+                ? payload.error : "Prediction unavailable.";
             return;
         }
-        result.textContent = "Prediction: " + payload.prediction;
+        const prediction = payload?.prediction;
+        const labels = ["🌧 Rain Tomorrow", "☀ No Rain", "Rain Tomorrow", "No Rain"];
+        result.textContent = labels.includes(prediction)
+            ? "Prediction: " + prediction : "Prediction unavailable.";
     } catch {
         if (isCurrent()) result.textContent = "Connection failed. Please try again.";
     } finally {
