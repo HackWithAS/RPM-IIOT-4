@@ -6,8 +6,12 @@ from pathlib import Path
 from flask import Flask, jsonify, render_template, request, send_from_directory
 import joblib
 import numpy as np
+from werkzeug.exceptions import RequestEntityTooLarge
 
 ROOT = Path(__file__).resolve().parent
+# Seven scalar weather inputs require very little JSON. Reject oversized
+# bodies before parsing and never pass them into the model.
+MAX_PREDICTION_BODY_BYTES = 8 * 1024
 FEATURES = (
     "cloud", "humidity", "pressure", "wind_speed", "direction", "dewpoint", "sunshine",
 )
@@ -34,7 +38,12 @@ def parse_features(data):
 
 def create_app(model=None):
     app = Flask(__name__, template_folder=str(ROOT), static_folder=None)
+    app.config["MAX_CONTENT_LENGTH"] = MAX_PREDICTION_BODY_BYTES
     cached_model = model
+
+    @app.errorhandler(RequestEntityTooLarge)
+    def payload_too_large(_error):
+        return jsonify(error="Weather input is too large. Enter only the requested numbers."), 413
 
     @app.get("/")
     def home():

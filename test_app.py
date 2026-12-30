@@ -1,7 +1,8 @@
 """HTTP behaviour tests using an injected synthetic model, not a pickle."""
 import unittest
+import json
 import numpy as np
-from app import FEATURES, create_app
+from app import FEATURES, MAX_PREDICTION_BODY_BYTES, create_app
 
 
 class FakeModel:
@@ -56,6 +57,30 @@ class RainfallAppTests(unittest.TestCase):
         response = self.client.post("/predict", json={**self.inputs, "pressure": 10 ** 300})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.model.calls[0][0, 2], 1e300)
+
+    def test_request_body_limit_returns_json_before_model_invocation(self):
+        body = json.dumps(self.inputs).encode("utf-8")
+        at_limit = body + b" " * (MAX_PREDICTION_BODY_BYTES - len(body))
+        accepted = self.client.post("/predict", data=at_limit, content_type="application/json")
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(len(self.model.calls), 1)
+
+        for extra in (1, 4096):
+            with self.subTest(extra=extra):
+                oversized = self.client.post(
+                    "/predict", data=at_limit + b" " * extra, content_type="application/json",
+                )
+                self.assertEqual(oversized.status_code, 413)
+                self.assertEqual(
+                    oversized.json,
+                    {"error": "Weather input is too large. Enter only the requested numbers."},
+                )
+        # The server rejected both over-limit bodies without running prediction.
+        self.assertEqual(len(self.model.calls), 1)
+
+        recovered = self.client.post("/predict", json=self.inputs)
+        self.assertEqual(recovered.status_code, 200)
+        self.assertEqual(len(self.model.calls), 2)
 
     def test_model_response_requires_one_numeric_binary_label(self):
         class OutputModel:
