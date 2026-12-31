@@ -9,7 +9,8 @@ const ids=['cloud','humidity','pressure','wind','direction','dewpoint','Sunshine
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
 function mount(){
- const nodes=new Map(),requests=[];
+ const nodes=new Map(),requests=[],timers=new Map();
+ let timerId=0;
  for (const [i,id] of [...ids,'predict','result'].entries()){
   const listeners=new Map();
   nodes.set(id,{value:String(i+1),textContent:'',disabled:false,
@@ -20,12 +21,19 @@ function mount(){
  }
  const context=vm.createContext({
   document:{getElementById:id=>nodes.get(id)},
+  AbortController,
+  setTimeout(fn,delay){assert.equal(delay,15000);const id=++timerId;timers.set(id,fn);return id;},
+  clearTimeout(id){timers.delete(id);},
   fetch(url,options){
-   return new Promise((resolve,reject)=>requests.push({url,body:JSON.parse(options.body),resolve,reject}));
+   return new Promise((resolve,reject)=>{
+    const signal=options.signal;
+    signal?.addEventListener('abort',()=>reject(Error('Synthetic abort')),{once:true});
+    requests.push({url,body:JSON.parse(options.body),resolve,reject,signal});
+   });
   }
  });
  vm.runInContext(script,context);
- return {nodes,requests,predict:()=>vm.runInContext('predict()',context)};
+ return {nodes,requests,timers,expire(){assert.equal(timers.size,1,'Request needs a bounded timeout');const [id,fn]=timers.entries().next().value;timers.delete(id);fn();},predict:()=>vm.runInContext('predict()',context)};
 }
 
 async function main(){
@@ -92,6 +100,29 @@ async function main(){
  malformed.requests.at(-1).resolve({ok:true,json:async()=>({prediction:'🌧 Rain Tomorrow'})});
  await pending;assert.match(status.textContent,/Rain Tomorrow/);
  assert.equal(malformed.nodes.get('predict').disabled,false);
+ const timeout=mount();
+ let waiting=timeout.predict();await tick();
+ timeout.expire();await waiting;
+ assert.equal(timeout.requests[0].signal.aborted,true);
+ assert.match(timeout.nodes.get('result').textContent,/timed out/i);
+ assert.equal(timeout.nodes.get('predict').disabled,false);
+ waiting=timeout.predict();await tick();
+ const bodySignal=timeout.requests[1].signal;
+ timeout.requests[1].resolve({ok:true,json:()=>new Promise((resolve,reject)=>{
+  bodySignal.addEventListener('abort',()=>reject(Error('Synthetic body abort')),{once:true});
+ })});
+ await tick();timeout.expire();await waiting;
+ assert.match(timeout.nodes.get('result').textContent,/timed out/i);
+ assert.equal(timeout.nodes.get('predict').disabled,false);
+ waiting=timeout.predict();await tick();timeout.nodes.get('wind').input('10');
+ timeout.expire();await waiting;
+ assert.match(timeout.nodes.get('result').textContent,/inputs changed/i);
+ waiting=timeout.predict();await tick();
+ timeout.requests[3].resolve({ok:true,json:async()=>({prediction:'No Rain'})});
+ await waiting;
+ assert.match(timeout.nodes.get('result').textContent,/No Rain/);
+ assert.equal(timeout.timers.size,0);
+ console.log('PASS timeout before headers, timeout while reading body, stale timeout, retry, timer cleanup;');
  console.log('PASS malformed response and JSON handling, retry, stale success, completed result edit, stale HTTP error, stale connection error, JSON decode race, invalid input and button recovery');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

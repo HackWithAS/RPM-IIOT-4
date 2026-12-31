@@ -60,17 +60,23 @@ async function predict() {
     const isCurrent = () => revision === inputRevision;
     button.disabled = true;
     result.textContent = "Checking...";
+    const controller = new AbortController();
+    // Bound both the wait for headers and reading the response body.
+    const deadline = setTimeout(() => controller.abort(), 15000);
+    const timeoutMessage = "Prediction timed out. Please try again.";
     try {
         const response = await fetch("/predict", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify(data)
+            body: JSON.stringify(data),
+            signal: controller.signal
         });
         let payload;
         try {
             payload = await response.json();
         } catch {
-            if (isCurrent()) result.textContent = "Prediction unavailable.";
+            if (isCurrent()) result.textContent = controller.signal.aborted
+                ? timeoutMessage : "Prediction unavailable.";
             return;
         }
         // The values can change while either the HTTP request or JSON parsing
@@ -86,8 +92,10 @@ async function predict() {
         result.textContent = labels.includes(prediction)
             ? "Prediction: " + prediction : "Prediction unavailable.";
     } catch {
-        if (isCurrent()) result.textContent = "Connection failed. Please try again.";
+        if (isCurrent()) result.textContent = controller.signal.aborted
+            ? timeoutMessage : "Connection failed. Please try again.";
     } finally {
+        clearTimeout(deadline);
         button.disabled = false;
     }
 }
