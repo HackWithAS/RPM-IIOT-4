@@ -1,6 +1,9 @@
 """HTTP behaviour tests using an injected synthetic model, not a pickle."""
 import unittest
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 import numpy as np
 from app import FEATURES, MAX_PREDICTION_BODY_BYTES, create_app
 
@@ -125,6 +128,63 @@ class RainfallAppTests(unittest.TestCase):
                 response = create_app(OutputModel(valid)).test_client().post("/predict", json=self.inputs)
                 self.assertEqual(response.status_code, 200)
                 self.assertIn(expected, response.json["prediction"])
+
+    def test_concurrent_first_requests_load_model_once(self):
+        app = create_app()
+        start = threading.Barrier(2)
+        second_load = threading.Event()
+        load_calls = []
+        load_lock = threading.Lock()
+
+        def fake_load(_path):
+            with load_lock:
+                load_calls.append(1)
+                if len(load_calls) > 1:
+                    second_load.set()
+            # Give the other simultaneous request an opportunity to enter
+            # the loader. A guarded loader will time out here exactly once.
+            second_load.wait(timeout=0.5)
+            return {"model": FakeModel()}
+
+        def request_prediction():
+            start.wait(timeout=3)
+            with app.test_client() as client:
+                response = client.post("/predict", json=self.inputs)
+                return response.status_code, response.json
+
+        with patch("app.joblib.load", side_effect=fake_load):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                pending = [pool.submit(request_prediction) for _ in range(2)]
+                answers = [future.result(timeout=5) for future in pending]
+            self.assertEqual(len(load_calls), 1)
+            self.assertTrue(all(status == 200 and "Rain Tomorrow" in payload["prediction"]
+                                for status, payload in answers))
+            with app.test_client() as client:
+                self.assertEqual(client.post("/predict", json=self.inputs).status_code, 200)
+            self.assertEqual(len(load_calls), 1)
+
+    def test_invalid_loaded_model_does_not_poison_cache(self):
+        app = create_app()
+        good_model = FakeModel()
+        with patch("app.joblib.load", side_effect=[
+            {"model": object()}, RuntimeError("synthetic load error"), {"model": good_model},
+        ]) as loader, app.test_client() as client:
+            for _ in range(2):
+                with self.assertLogs("app", level="ERROR"):
+                    response = client.post("/predict", json=self.inputs)
+                self.assertEqual(response.status_code, 500)
+                self.assertEqual(response.json, {"error": "Could not make a prediction. Try again later."})
+            for _ in range(2):
+                self.assertEqual(client.post("/predict", json=self.inputs).status_code, 200)
+            self.assertEqual(loader.call_count, 3)
+            self.assertEqual(len(good_model.calls), 2)
+
+    def test_invalid_request_does_not_load_model(self):
+        with patch("app.joblib.load") as loader:
+            with create_app().test_client() as client:
+                self.assertEqual(client.get("/").status_code, 200)
+                self.assertEqual(client.post("/predict", json={"cloud": False}).status_code, 400)
+            loader.assert_not_called()
 
     def test_model_error_does_not_expose_internal_exception(self):
         class BadModel:

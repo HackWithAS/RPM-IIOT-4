@@ -59,11 +59,16 @@ interface. [PPT.pdf](PPT.pdf) is the original project presentation.
 
 Only load a trusted, reviewed model file from this project; joblib/pickle files
 can execute code while loading. The model file and README are not exposed as static
-downloads. This is a coursework demonstration and should not be relied upon for
+downloads. Concurrent first predictions share one lazy model load per Flask app
+instance; an artifact without a callable predict method does not occupy the
+cache. A later valid request
+can retry loading after a failure. This is not a model thread-safety or
+accuracy guarantee. This is a coursework demonstration and should not be relied upon for
 operational weather or safety decisions.
 
 Run `python -m unittest -v test_app.py` to exercise the page, stylesheet, request
-validation, feature ordering and error responses with a synthetic model. These
+validation, feature ordering, concurrent initialization and error recovery with
+a synthetic model and mocked artifact loader. These
 tests do not load or assess the accuracy of the training artifact.
 
 The frontend also invalidates a result when weather inputs change. Run

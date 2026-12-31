@@ -3,6 +3,7 @@
 import json
 import math
 from pathlib import Path
+from threading import Lock
 
 from flask import Flask, jsonify, render_template, request, send_from_directory
 import joblib
@@ -53,6 +54,7 @@ def create_app(model=None):
     app = Flask(__name__, template_folder=str(ROOT), static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = MAX_PREDICTION_BODY_BYTES
     cached_model = model
+    model_load_lock = Lock()
 
     @app.errorhandler(RequestEntityTooLarge)
     def payload_too_large(_error):
@@ -82,12 +84,21 @@ def create_app(model=None):
             return jsonify(error=str(exc)), 400
 
         try:
-            if cached_model is None:
-                # Pickle/joblib model files execute code when loading. Only use
-                # a reviewed model file from this project, never user uploads.
-                loaded = joblib.load(ROOT / "rainfall_prediction_model.pkl")
-                cached_model = loaded["model"]
-            predictions = np.asarray(cached_model.predict(features))
+            # Coordinate lazy initialization within this Flask app instance.
+            # Cache only an artifact with a callable predict method. A later
+            # valid request may retry a failure to load. Predictions run
+            # outside the load lock.
+            with model_load_lock:
+                if cached_model is None:
+                    # Pickle/joblib model files execute code when loading. Only
+                    # use a reviewed project artifact, never user uploads.
+                    loaded = joblib.load(ROOT / "rainfall_prediction_model.pkl")
+                    candidate = loaded["model"]
+                    if not callable(getattr(candidate, "predict", None)):
+                        raise ValueError("Unexpected model artifact")
+                    cached_model = candidate
+                current_model = cached_model
+            predictions = np.asarray(current_model.predict(features))
             # One request contains one feature row. A batched, nested or
             # nonnumeric output is a model failure, not a weather result.
             if predictions.shape != (1,) or predictions.dtype.kind not in "iuf":
