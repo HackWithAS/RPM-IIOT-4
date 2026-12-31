@@ -82,6 +82,28 @@ class RainfallAppTests(unittest.TestCase):
         self.assertEqual(recovered.status_code, 200)
         self.assertEqual(len(self.model.calls), 2)
 
+    def test_prediction_rejects_duplicate_or_unrequested_fields(self):
+        # A duplicated field must not silently replace the first value.
+        duplicate = json.dumps(self.inputs)[:-1] + ', "cloud": 999}'
+        for raw in (duplicate, json.dumps({**self.inputs, "unexpected": "synthetic"})):
+            with self.subTest(raw=raw):
+                response = self.client.post("/predict", data=raw, content_type="application/json")
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("error", response.json)
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.client.post("/predict", json=self.inputs).status_code, 200)
+        self.assertEqual(len(self.model.calls), 1)
+
+    def test_malformed_and_deep_json_fail_closed(self):
+        deep = "[" * 1400 + "0" + "]" * 1400
+        for raw in ("{", deep, b"\xff\xfe\xff"):
+            with self.subTest(kind=type(raw).__name__):
+                response = self.client.post("/predict", data=raw, content_type="application/json")
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("error", response.json)
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.client.post("/predict", data=json.dumps(self.inputs), content_type="text/plain").status_code, 400)
+
     def test_model_response_requires_one_numeric_binary_label(self):
         class OutputModel:
             def __init__(self, output):

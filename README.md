@@ -48,7 +48,8 @@ with `cloud`, `humidity`, `pressure`, `wind_speed`, `direction`, `dewpoint` and
 `sunshine`. The server expects finite numeric fields in that feature order.
 Successful model results must contain exactly one numeric class label (0 or 1),
 which maps to `Rain Tomorrow` or `No Rain`. Malformed or overflowing inputs
-return HTTP 400. JSON bodies over 8 KiB return a JSON HTTP 413 response
+return HTTP 400. Duplicate JSON keys, extra fields, malformed or excessively
+nested JSON, and non-JSON requests are rejected before invoking the model. JSON bodies over 8 KiB return a JSON HTTP 413 response
 before model invocation. Model failures return a generic HTTP 500 response. The
 browser rejects malformed prediction payloads rather than presenting a result. Numeric
 validation is not a check of realistic weather ranges or model accuracy.

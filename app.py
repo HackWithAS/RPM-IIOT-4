@@ -1,5 +1,6 @@
 """Local rainfall prediction demo; the model is loaded only on demand."""
 
+import json
 import math
 from pathlib import Path
 
@@ -21,6 +22,9 @@ def parse_features(data):
     if not isinstance(data, dict):
         raise ValueError("Provide a JSON object with all weather inputs.")
 
+    if set(data) - set(FEATURES):
+        raise ValueError("Use only the requested weather inputs.")
+
     values = []
     for key in FEATURES:
         value = data.get(key)
@@ -34,6 +38,15 @@ def parse_features(data):
             raise ValueError(f"Provide a finite number for {key}.")
         values.append(number)
     return np.array([values])
+
+
+def unique_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("Duplicate JSON field.")
+        fields[key] = value
+    return fields
 
 
 def create_app(model=None):
@@ -57,8 +70,14 @@ def create_app(model=None):
     @app.post("/predict")
     def predict():
         nonlocal cached_model
+        if not request.is_json:
+            return jsonify(error="Provide a valid JSON object with weather inputs."), 400
         try:
-            features = parse_features(request.get_json(silent=True))
+            data = json.loads(request.get_data(cache=False), object_pairs_hook=unique_fields)
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            return jsonify(error="Provide a valid JSON object with unique weather inputs."), 400
+        try:
+            features = parse_features(data)
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
 
