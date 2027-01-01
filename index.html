@@ -11,6 +11,7 @@
 <div class="container">
     <h1>🌧️ Rainfall Prediction</h1>
 
+    <form id="prediction-form" novalidate>
     <input type="number" step="any" required id="cloud" aria-label="Cloud" placeholder="cloud">
     <input type="number" step="any" required id="humidity" aria-label="Humidity" placeholder="Humidity">
     <input type="number" step="any" required id="pressure" aria-label="Pressure" placeholder="Pressure">
@@ -20,7 +21,8 @@
     <input type="number" step="any" required id="Sunshine" aria-label="Sunshine" placeholder="Sunshine">
 
 
-    <button id="predict" onclick="predict()">Predict</button>
+    <button id="predict" type="submit">Predict</button>
+    </form>
 
     <h2 id="result" role="status" aria-live="polite"></h2>
 </div>
@@ -50,6 +52,13 @@ for (const id of Object.values(weatherFields)) {
         invalidateDisplay();
     });
 }
+
+// Native Enter and the visible button use one submission path. Preserve
+// the existing finite-number validation and in-flight request guard.
+document.getElementById("prediction-form").addEventListener("submit", event => {
+    event.preventDefault();
+    return predict();
+});
 
 async function predict() {
     const result = document.getElementById("result");

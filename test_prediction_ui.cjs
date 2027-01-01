@@ -12,12 +12,13 @@ function mount(){
  const nodes=new Map(),requests=[],timers=new Map();
  let timerId=0;
  const windowListeners=new Map();
- for (const [i,id] of [...ids,'predict','result'].entries()){
+ for (const [i,id] of [...ids,'predict','result','prediction-form'].entries()){
   const listeners=new Map();
   nodes.set(id,{value:String(i+1),textContent:'',disabled:false,
    focus(){this.focused=true;},
    addEventListener(name,fn){listeners.set(name,fn);},
-   input(value){this.value=value;listeners.get('input')?.({target:this});}
+   input(value){this.value=value;listeners.get('input')?.({target:this});},
+   dispatch(name,event){return listeners.get(name)?.(event);}
   });
  }
  const context=vm.createContext({
@@ -39,6 +40,21 @@ function mount(){
 }
 
 async function main(){
+ const keyboard=mount();
+ assert.match(html,/<form[^>]*id="prediction-form"[^>]*>/);
+ assert.match(html,/<button[^>]*id="predict"[^>]*type="submit"/);
+ assert.doesNotMatch(html,/<button[^>]*onclick="predict/);
+ let prevented=0;
+ const submission=()=>keyboard.nodes.get('prediction-form').dispatch('submit',{preventDefault(){prevented++}});
+ const firstSubmission=submission();await tick();
+ assert.equal(prevented,1,'form submission must prevent default navigation');
+ assert.equal(keyboard.requests.length,1);
+ await submission();assert.equal(keyboard.requests.length,1,'repeat keyboard submit may not send duplicate request');
+ keyboard.requests[0].resolve({ok:true,json:async()=>({prediction:'No Rain'})});
+ await firstSubmission;assert.match(keyboard.nodes.get('result').textContent,/No Rain/);
+ keyboard.nodes.get('pressure').value='';
+ await submission();assert.equal(keyboard.requests.length,1);
+ assert.equal(keyboard.nodes.get('pressure').focused,true);
  const m=mount(),node=id=>m.nodes.get(id);
  let p=m.predict();await tick();
  assert.equal(node('predict').disabled,true);assert.equal(m.requests.length,1);
