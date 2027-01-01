@@ -11,6 +11,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function mount(){
  const nodes=new Map(),requests=[],timers=new Map();
  let timerId=0;
+ const windowListeners=new Map();
  for (const [i,id] of [...ids,'predict','result'].entries()){
   const listeners=new Map();
   nodes.set(id,{value:String(i+1),textContent:'',disabled:false,
@@ -21,6 +22,7 @@ function mount(){
  }
  const context=vm.createContext({
   document:{getElementById:id=>nodes.get(id)},
+  window:{addEventListener(name,fn){windowListeners.set(name,fn);}},
   AbortController,
   setTimeout(fn,delay){assert.equal(delay,15000);const id=++timerId;timers.set(id,fn);return id;},
   clearTimeout(id){timers.delete(id);},
@@ -33,7 +35,7 @@ function mount(){
   }
  });
  vm.runInContext(script,context);
- return {nodes,requests,timers,expire(){assert.equal(timers.size,1,'Request needs a bounded timeout');const [id,fn]=timers.entries().next().value;timers.delete(id);fn();},predict:()=>vm.runInContext('predict()',context)};
+ return {nodes,requests,timers,pageshow(){windowListeners.get('pageshow')?.({persisted:true});},expire(){assert.equal(timers.size,1,'Request needs a bounded timeout');const [id,fn]=timers.entries().next().value;timers.delete(id);fn();},predict:()=>vm.runInContext('predict()',context)};
 }
 
 async function main(){
@@ -100,6 +102,16 @@ async function main(){
  assert.equal(silent.requests[2].body.direction,180);
  silent.requests[2].resolve({ok:true,json:async()=>({prediction:'No Rain'})});
  await restored;assert.match(silentStatus.textContent,/No Rain/);
+ // BFCache restoration may silently restore inputs after a result has completed.
+ silent.pageshow();assert.match(silentStatus.textContent,/No Rain/,'same restored values keep a result');
+ silent.nodes.get('humidity').value='70';
+ silent.pageshow();assert.match(silentStatus.textContent,/inputs changed/i);
+ restored=silent.predict();await tick();
+ silent.requests[3].resolve({ok:true,json:async()=>({prediction:'Rain Tomorrow'})});
+ await restored;assert.match(silentStatus.textContent,/Rain Tomorrow/);
+ silent.nodes.get('cloud').value='7';
+ silent.pageshow();assert.doesNotMatch(silentStatus.textContent,/Rain Tomorrow/);
+
  const malformed=mount(),status=malformed.nodes.get('result');
  for(const payload of [{},{prediction:'Unexpected label'},{prediction:1},null]){
   const pending=malformed.predict();await tick();

@@ -32,11 +32,22 @@ const weatherFields = {
     sunshine: "Sunshine"
 };
 let inputRevision = 0;
+let displayedValues = null;
+const valuesMatch = values => Object.entries(values).every(([id, value]) =>
+    document.getElementById(id).value === value);
+function invalidateDisplay() {
+    displayedValues = null;
+    const result = document.getElementById("result");
+    if (result.textContent) result.textContent = "Inputs changed. Predict again.";
+}
+// A restored document can have a completed result and silently restored controls.
+window.addEventListener("pageshow", () => {
+    if (displayedValues && !valuesMatch(displayedValues)) invalidateDisplay();
+});
 for (const id of Object.values(weatherFields)) {
     document.getElementById(id).addEventListener("input", () => {
         inputRevision++;
-        const result = document.getElementById("result");
-        if (result.textContent) result.textContent = "Inputs changed. Predict again.";
+        invalidateDisplay();
     });
 }
 
@@ -45,6 +56,7 @@ async function predict() {
     const button = document.getElementById("predict");
     if (button.disabled) return;
 
+    displayedValues = null;
     const data = {};
     const submittedValues = {};
     for (const [key, id] of Object.entries(weatherFields)) {
@@ -63,8 +75,7 @@ async function predict() {
         if (revision !== inputRevision) return false;
         // Browser restoration and programmatic updates can change controls
         // without an input event. Never label those values with an old result.
-        if (Object.entries(submittedValues).some(([id, value]) =>
-            document.getElementById(id).value !== value)) {
+        if (!valuesMatch(submittedValues)) {
             result.textContent = "Inputs changed. Predict again.";
             return false;
         }
@@ -101,8 +112,12 @@ async function predict() {
         }
         const prediction = payload?.prediction;
         const labels = ["🌧 Rain Tomorrow", "☀ No Rain", "Rain Tomorrow", "No Rain"];
-        result.textContent = labels.includes(prediction)
-            ? "Prediction: " + prediction : "Prediction unavailable.";
+        if (labels.includes(prediction)) {
+            displayedValues = submittedValues;
+            result.textContent = "Prediction: " + prediction;
+        } else {
+            result.textContent = "Prediction unavailable.";
+        }
     } catch {
         if (isCurrent()) result.textContent = controller.signal.aborted
             ? timeoutMessage : "Connection failed. Please try again.";
