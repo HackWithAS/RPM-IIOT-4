@@ -46,6 +46,7 @@ async function predict() {
     if (button.disabled) return;
 
     const data = {};
+    const submittedValues = {};
     for (const [key, id] of Object.entries(weatherFields)) {
         const input = document.getElementById(id);
         if (input.value.trim() === "" || !Number.isFinite(Number(input.value))) {
@@ -54,10 +55,21 @@ async function predict() {
             return;
         }
         data[key] = Number(input.value);
+        submittedValues[id] = input.value;
     }
 
     const revision = inputRevision;
-    const isCurrent = () => revision === inputRevision;
+    const isCurrent = () => {
+        if (revision !== inputRevision) return false;
+        // Browser restoration and programmatic updates can change controls
+        // without an input event. Never label those values with an old result.
+        if (Object.entries(submittedValues).some(([id, value]) =>
+            document.getElementById(id).value !== value)) {
+            result.textContent = "Inputs changed. Predict again.";
+            return false;
+        }
+        return true;
+    };
     button.disabled = true;
     result.textContent = "Checking...";
     const controller = new AbortController();

@@ -80,6 +80,26 @@ async function main(){
  node('Sunshine').input('');await m.predict();
  assert.match(node('result').textContent,/Please complete/);assert.equal(node('Sunshine').focused,true);
  assert.equal(m.requests.length,7,'Invalid input must not send a request');
+ const silent=mount(),silentStatus=silent.nodes.get('result');
+ let restored=silent.predict();await tick();
+ // Native restoration and some programmatic form updates need not emit input.
+ silent.nodes.get('humidity').value='83';
+ silent.requests[0].resolve({ok:true,json:async()=>({prediction:'Rain Tomorrow'})});
+ await restored;
+ assert.match(silentStatus.textContent,/inputs changed/i);
+ assert.doesNotMatch(silentStatus.textContent,/Rain Tomorrow/);
+ restored=silent.predict();await tick();
+ let decode;
+ silent.requests[1].resolve({ok:true,json:()=>new Promise(resolve=>{decode=resolve;})});
+ await tick();silent.nodes.get('direction').value='180';
+ decode({prediction:'No Rain'});await restored;
+ assert.match(silentStatus.textContent,/inputs changed/i);
+ assert.doesNotMatch(silentStatus.textContent,/No Rain/);
+ restored=silent.predict();await tick();
+ assert.equal(silent.requests[2].body.humidity,83);
+ assert.equal(silent.requests[2].body.direction,180);
+ silent.requests[2].resolve({ok:true,json:async()=>({prediction:'No Rain'})});
+ await restored;assert.match(silentStatus.textContent,/No Rain/);
  const malformed=mount(),status=malformed.nodes.get('result');
  for(const payload of [{},{prediction:'Unexpected label'},{prediction:1},null]){
   const pending=malformed.predict();await tick();
